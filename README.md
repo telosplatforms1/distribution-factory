@@ -75,11 +75,13 @@ There are two ways to connect:
 - **Quick start via the Telos gateway (optional).** Install the
   `campaign-mcp-telos` package from [Telos](https://telosplatforms.com) and run
   `campaign-mcp login --via telos`. It opens a browser approval for Reddit,
-  LinkedIn, Google and X Ads, so you don't need developer apps for those. Meta,
+  LinkedIn and Google Ads through the gateway, and signs in to X Ads with
+  Telos's registered X app, so you don't need developer apps for those. Meta,
   TikTok, Microsoft Advertising and Apple Ads still use your own apps.
 
-  **Privacy:** the Telos gateway's provider apps sign you in, so Telos holds
-  the refresh tokens for those platforms and issues your local access tokens.
+  **Privacy:** for Reddit, LinkedIn and Google the Telos gateway's provider
+  apps sign you in, so Telos holds those refresh tokens and issues your local
+  access tokens. The X token stays on your machine.
   It requests read-only scopes unless you add `--write`, plus LinkedIn
   reporting access for summaries. Your ad data is read directly from each
   platform by your local server, not through the gateway. Revoke access at any
