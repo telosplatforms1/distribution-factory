@@ -43,6 +43,16 @@ class SignInBroker:
     signed_out_message: str
     # Lets an installed broker stay inactive until its own configuration is present.
     enabled: Callable[[], bool] = lambda: True
+    # The name used with `campaign-mcp login --via NAME`.
+    name: str = ""
+    # Platforms the broker can sign in to. Empty means every platform.
+    providers: tuple[str, ...] = ()
+    # Terminal sign-in: login(platforms, write) opens the browser, waits for consent,
+    # saves each grant and returns {"connections": {platform: {"status", "message"}}}.
+    login: Callable[[tuple[str, ...], bool], dict] | None = None
+
+    def covers(self, provider: str) -> bool:
+        return not self.providers or provider in self.providers
 
 
 _broker: SignInBroker | None = None
@@ -55,6 +65,11 @@ def set_sign_in_broker(broker: SignInBroker | None) -> None:
 
 def sign_in_broker() -> SignInBroker | None:
     return _broker if _broker is not None and _broker.enabled() else None
+
+
+def installed_broker(name: str) -> SignInBroker | None:
+    """Return the installed broker with this name, even if its configuration is not active yet."""
+    return _broker if _broker is not None and _broker.name == name else None
 
 
 def credential_path(provider: str) -> Path:
@@ -111,7 +126,8 @@ def _read_grant(provider: str, login_command: str) -> Grant:
             raise ValueError
     except FileNotFoundError:
         broker = sign_in_broker()
-        message = broker.signed_out_message if broker else f"Run {login_command} in your terminal."
+        message = (broker.signed_out_message if broker and broker.covers(provider)
+                   else f"Run {login_command} in your terminal.")
         raise GrantUnavailable("signed_out", message) from None
     except (OSError, KeyError, TypeError, ValueError, OverflowError):
         raise GrantUnavailable("credentials_unreadable", f"Run {login_command} again.") from None

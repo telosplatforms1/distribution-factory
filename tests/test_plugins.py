@@ -48,3 +48,63 @@ class PluginTests(unittest.TestCase):
         with patch.object(plugins, "entry_points", return_value=entries):
             self.assertEqual(plugins.load_plugins(), (plugin,))
         self.assertEqual(calls, ["setup"])
+
+
+class GatewayLoginTests(unittest.TestCase):
+    def setUp(self):
+        from campaign_mcp import oauth
+        self.oauth = oauth
+        self.addCleanup(oauth.set_sign_in_broker, None)
+
+    def _run(self, *args):
+        import io
+        import sys
+        from contextlib import redirect_stderr, redirect_stdout
+
+        from campaign_mcp import cli
+
+        out, err = io.StringIO(), io.StringIO()
+        with patch.object(sys, "argv", ["campaign-mcp", "login", *args]), redirect_stdout(out), redirect_stderr(err), \
+                self.assertRaises(SystemExit) as raised:
+            cli.main()
+        return raised.exception.code, out.getvalue() + err.getvalue()
+
+    def test_via_telos_without_the_package_explains_how_to_get_it(self):
+        self.oauth.set_sign_in_broker(None)
+        code, output = self._run("--via", "telos")
+        self.assertEqual(code, 1)
+        self.assertIn("campaign-mcp-telos", output)
+        self.assertIn("--client-id", output)
+
+    def test_via_gateway_signs_in_to_its_platforms(self):
+        calls = []
+
+        def login(platforms, write):
+            calls.append((platforms, write))
+            return {"connections": {platform: {"status": "connected", "message": "ok"} for platform in platforms}}
+
+        self.oauth.set_sign_in_broker(self.oauth.SignInBroker(
+            refresh=lambda provider, grant: grant, signed_out_message="Run campaign-mcp login --via telos.",
+            name="telos", providers=("reddit", "linkedin"), login=login))
+        code, output = self._run("--via", "telos")
+        self.assertEqual(code, 0)
+        self.assertEqual(calls, [(("reddit", "linkedin"), False)])
+        self.assertIn("reddit: connected", output)
+
+        code, output = self._run("--via", "telos", "--provider", "tiktok")
+        self.assertEqual(code, 1)
+        self.assertIn("does not sign in to tiktok", output)
+        self.assertEqual(len(calls), 1)
+
+    def test_signed_out_message_only_points_to_the_gateway_for_its_platforms(self):
+        import os
+        import tempfile
+
+        self.oauth.set_sign_in_broker(self.oauth.SignInBroker(
+            refresh=lambda provider, grant: grant, signed_out_message="Run campaign-mcp login --via telos.",
+            name="telos", providers=("reddit",)))
+        with tempfile.TemporaryDirectory() as config, patch.dict(os.environ, {"XDG_CONFIG_HOME": config}):
+            for provider, expected in (("reddit", "--via telos"), ("tiktok", "--provider tiktok")):
+                with self.assertRaises(self.oauth.GrantUnavailable) as raised:
+                    self.oauth.load_grant(provider, f"campaign-mcp login --provider {provider}")
+                self.assertIn(expected, str(raised.exception))

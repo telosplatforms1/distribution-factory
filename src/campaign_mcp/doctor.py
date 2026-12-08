@@ -74,7 +74,11 @@ def profile_checks() -> list[Check]:
             checks.append(_check("Sandbox storage", "info", f"State is kept in {sandbox}."))
 
     if _hosted_sign_in():
-        checks.append(_check("Sign-in mode", "info", "Hosted sign-in provided by an installed plugin."))
+        broker = oauth.sign_in_broker()
+        covered = ", ".join(_NAMES.get(p, p) for p in broker.providers) or "all platforms"
+        label = f"the {broker.name} gateway" if broker.name else "an installed plugin"
+        checks.append(_check("Sign-in mode", "info",
+                             f"Quick start through {label} for {covered}. Other platforms use your own apps."))
     else:
         checks.append(_check("Sign-in mode", "info", "Standalone. Each platform uses your own developer app."))
     return checks
@@ -86,7 +90,7 @@ def _describe_expiry(expires_at: float) -> str:
 
 
 def _fix_for(platform: str) -> str:
-    if _hosted_sign_in():
+    if _hosted_sign_in() and oauth.sign_in_broker().covers(platform):
         return oauth.sign_in_broker().signed_out_message
     return f"Run: {_LOGIN[platform]}"
 

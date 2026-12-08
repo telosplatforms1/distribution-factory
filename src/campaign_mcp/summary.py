@@ -132,10 +132,11 @@ def _rollup(totals):
     return {"currency": None, **reporting.delivery_metrics(None, impressions, clicks)}, by_currency
 
 
+# Lambdas resolve each source at call time so tests and plugins can patch it.
 SOURCES = {
-    "reddit": (_reddit_accounts, _reddit_report, "UTC"),
-    "google": (_google_accounts, _google_report, "ad account time zone"),
-    "linkedin": (_linkedin_accounts, _linkedin_report, "UTC"),
+    "reddit": (lambda: _reddit_accounts(), lambda *args: _reddit_report(*args), "UTC"),
+    "google": (lambda: _google_accounts(), lambda *args: _google_report(*args), "ad account time zone"),
+    "linkedin": (lambda: _linkedin_accounts(), lambda *args: _linkedin_report(*args), "UTC"),
     "meta": (lambda: meta_ads.summary_accounts(), _module_report(meta_ads), "ad account time zone"),
     "tiktok": (lambda: tiktok_ads.summary_accounts(), _module_report(tiktok_ads), "advertiser time zone"),
     "x": (lambda: x_ads.summary_accounts(), _module_report(x_ads), "ad account time zone"),

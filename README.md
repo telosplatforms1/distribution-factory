@@ -67,6 +67,24 @@ output or `--platform reddit` to check one platform.
 
 ### 5. Connect your ad platforms
 
+There are two ways to connect:
+
+- **Self-hosted with your own apps (default).** You register a developer app on
+  each platform and sign in with it, as described below. Tokens stay on your
+  machine and never pass through anyone else's servers.
+- **Quick start via the Telos gateway (optional).** Install the
+  `campaign-mcp-telos` package from [Telos](https://telosplatforms.com) and run
+  `campaign-mcp login --via telos`. It opens a browser approval for Reddit,
+  LinkedIn, Google and X Ads, so you don't need developer apps for those. Meta,
+  TikTok, Microsoft Advertising and Apple Ads still use your own apps.
+
+  **Privacy:** the Telos gateway's provider apps sign you in, so Telos holds
+  the refresh tokens for those platforms and issues your local access tokens.
+  It requests read-only scopes unless you add `--write`, plus LinkedIn
+  reporting access for summaries. Your ad data is read directly from each
+  platform by your local server, not through the gateway. Revoke access at any
+  time in each platform's connected-apps settings.
+
 Connect only the platforms you advertise on. Each one uses a developer app
 that you register yourself, so your credentials never pass through anyone
 else's servers. Tokens are saved in user-only files under

@@ -87,7 +87,10 @@ def main() -> None:
     sign_in.add_argument("--private-key", type=Path, help="Apple Ads: path to the EC private key (PEM) you generated")
     status = commands.add_parser("status", help="Check ads account access")
     ad_providers = ("linkedin", "reddit", "x", "tiktok", "microsoft", "apple", "meta")
-    sign_in.add_argument("--provider", choices=ad_providers, default="linkedin")
+    sign_in.add_argument("--provider", choices=ad_providers,
+                         help="Platform to sign in to (default linkedin; with --via, every platform the gateway serves)")
+    sign_in.add_argument("--via", metavar="GATEWAY",
+                         help="Sign in through an installed gateway such as telos instead of your own developer apps")
     status.add_argument("--provider", choices=(*ad_providers, "ga4", "posthog"), default="linkedin")
     doctor_parser = commands.add_parser("doctor", help="Check the install, ad platform sign-ins and optional features")
     doctor_parser.add_argument("--online", action="store_true", help="Also confirm each platform accepts the sign-in")
@@ -215,6 +218,12 @@ def main() -> None:
         except drafts.DraftError as error:
             parser.exit(1, f"{error}\n")
 
+    if args.command == "login" and args.via:
+        _login_via(args.via, args.provider, args.write, sign_in)
+        return
+    if args.command == "login" and args.provider is None:
+        args.provider = "linkedin"
+
     provider = {"linkedin": linkedin, "reddit": reddit, "x": x_ads, "ga4": ga4, "posthog": posthog,
                 "tiktok": tiktok_ads, "microsoft": microsoft_ads, "apple": apple_ads, "meta": meta_ads}[args.provider]
     if args.command == "status":
@@ -274,6 +283,39 @@ def main() -> None:
         parser.exit(1, f"{error}\n")
     except OSError:
         parser.exit(1, "Could not complete local sign-in. Check local permissions and callback port availability.\n")
+
+
+GATEWAY_PACKAGES = {
+    "telos": (
+        "campaign-mcp-telos",
+        "Telos gateway sign-in needs the campaign-mcp-telos package, which Telos provides. "
+        "Request access at https://telosplatforms.com, then install it into this checkout with "
+        "`uv pip install <path-or-url-to-campaign-mcp-telos>`. To sign in without a gateway, "
+        "use your own developer apps: campaign-mcp login --provider PLATFORM --client-id YOUR_APP_ID.",
+    ),
+}
+
+
+def _login_via(gateway: str, platform: str | None, write: bool, sign_in: argparse.ArgumentParser) -> None:
+    broker = oauth.installed_broker(gateway)
+    if broker is None or broker.login is None:
+        package = GATEWAY_PACKAGES.get(gateway)
+        sign_in.exit(1, (package[1] if package else
+                         f"No sign-in gateway named {gateway} is installed.") + "\n")
+    if platform is not None and not broker.covers(platform):
+        served = ", ".join(broker.providers)
+        sign_in.exit(1, f"The {gateway} gateway does not sign in to {platform} yet. It serves {served}. "
+                        f"Use your own app: campaign-mcp login --provider {platform} --client-id YOUR_APP_ID\n")
+    platforms = (platform,) if platform else broker.providers
+    try:
+        result = broker.login(tuple(platforms), write)
+    except oauth.SignInError as error:
+        sign_in.exit(1, f"{error}\n")
+    failed = False
+    for name, outcome in result.get("connections", {}).items():
+        print(f"{name}: {outcome.get('status')}. {outcome.get('message', '')}".rstrip())
+        failed |= outcome.get("status") not in {"connected", "no_ad_accounts"}
+    sys.exit(1 if failed else 0)
 
 
 if __name__ == "__main__":
