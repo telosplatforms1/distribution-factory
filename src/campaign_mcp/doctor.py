@@ -76,7 +76,7 @@ def profile_checks() -> list[Check]:
     if _hosted_sign_in():
         broker = oauth.sign_in_broker()
         covered = ", ".join(_NAMES.get(p, p) for p in broker.providers) or "all platforms"
-        label = f"the {broker.name} gateway" if broker.name else "an installed plugin"
+        label = f"{broker.name} sign-in" if broker.name else "an installed plugin"
         checks.append(_check("Sign-in mode", "info",
                              f"Quick start through {label} for {covered}. Other platforms use your own apps."))
     else:
