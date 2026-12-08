@@ -10,21 +10,26 @@ import sys
 import time
 from collections.abc import Callable
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any, Literal
 
 from . import oauth, storage
 
 Status = Literal["ok", "warn", "fail", "info"]
 Check = dict[str, Any]
-PLATFORMS = ("linkedin", "reddit", "x", "google")
+PLATFORMS = ("linkedin", "reddit", "x", "google", "meta", "tiktok", "microsoft", "apple")
 
 _LOGIN = {
     "linkedin": "campaign-mcp login --provider linkedin --client-id YOUR_LINKEDIN_CLIENT_ID",
     "reddit": "campaign-mcp login --provider reddit --client-id YOUR_REDDIT_ADS_CLIENT_ID",
     "x": "campaign-mcp login --provider x --client-id YOUR_X_CLIENT_ID",
+    "meta": "campaign-mcp login --provider meta --client-id YOUR_META_APP_ID",
+    "tiktok": "campaign-mcp login --provider tiktok --client-id YOUR_TIKTOK_APP_ID",
+    "microsoft": "campaign-mcp login --provider microsoft --client-id YOUR_ENTRA_APP_CLIENT_ID",
+    "apple": ("campaign-mcp login --provider apple --client-id SEARCHADS.CLIENT_ID --team-id SEARCHADS.TEAM_ID "
+              "--key-id KEY_ID --private-key private-key.pem"),
 }
-_NAMES = {"linkedin": "LinkedIn Ads", "reddit": "Reddit Ads", "x": "X Ads", "google": "Google Ads"}
+_NAMES = {"linkedin": "LinkedIn Ads", "reddit": "Reddit Ads", "x": "X Ads", "google": "Google Ads",
+          "meta": "Meta Ads", "tiktok": "TikTok Ads", "microsoft": "Microsoft Advertising", "apple": "Apple Ads"}
 _GOOGLE_ADC = (
     "gcloud auth application-default login --client-id-file=CLIENT_SECRET.json "
     "--scopes=https://www.googleapis.com/auth/adwords,https://www.googleapis.com/auth/cloud-platform"
@@ -109,6 +114,48 @@ def saved_grant_check(platform: str) -> Check:
     return _check(name, "ok", detail)
 
 
+def apple_local_check() -> Check:
+    """Apple Ads keeps a signed client secret (up to 180 days) that mints hourly tokens."""
+    import json
+
+    name = _NAMES["apple"]
+    path = oauth.credential_path("apple")
+    try:
+        settings = json.loads(path.read_text(encoding="utf-8"))
+        secret_expires = float(settings["client_secret_expires_at"])
+    except FileNotFoundError:
+        return _check(name, "warn", "Not connected.", _fix_for("apple"))
+    except (OSError, ValueError, KeyError, TypeError):
+        return _check(name, "fail", f"{path} could not be read.", _fix_for("apple"))
+    if secret_expires <= time.time():
+        return _check(name, "warn", "The client secret expired.", _fix_for("apple"))
+    detail = f"Connected. The client secret {_describe_expiry(secret_expires)}; access tokens renew on use."
+    if secret_expires - time.time() < 14 * 24 * 3600:
+        return _check(name, "warn", detail, f"Renew it soon: {_fix_for('apple')}")
+    if path.stat().st_mode & 0o077:
+        return _check(name, "warn", f"{detail} The file is readable by other users.", f"Run: chmod 600 {path}")
+    return _check(name, "ok", detail)
+
+
+def microsoft_local_check() -> Check:
+    check = saved_grant_check("microsoft")
+    if check["status"] == "ok" and not (
+        os.environ.get("MICROSOFT_ADS_DEVELOPER_TOKEN") or oauth.load_app_settings("microsoft").get("developer_token")
+    ):
+        return _check(check["check"], "warn", "Signed in, but no developer token is saved.", _fix_for("microsoft"))
+    return check
+
+
+def _local_check(platform: str) -> Check:
+    if platform == "google":
+        return google_local_check()
+    if platform == "apple":
+        return apple_local_check()
+    if platform == "microsoft":
+        return microsoft_local_check()
+    return saved_grant_check(platform)
+
+
 def google_local_check() -> Check:
     """Find Google Application Default Credentials without refreshing them."""
     name = _NAMES["google"]
@@ -132,11 +179,13 @@ def google_local_check() -> Check:
 
 
 def _online_check(platform: str) -> Check:
-    from . import google, linkedin, reddit, x_ads
+    from . import apple_ads, google, linkedin, meta_ads, microsoft_ads, reddit, tiktok_ads, x_ads
 
     status: Callable[[], dict[str, Any]] = {
         "linkedin": linkedin.connection_status, "reddit": reddit.connection_status,
         "x": x_ads.connection_status, "google": google.connection_status,
+        "meta": meta_ads.connection_status, "tiktok": tiktok_ads.connection_status,
+        "microsoft": microsoft_ads.connection_status, "apple": apple_ads.connection_status,
     }[platform]
     name = f"{_NAMES[platform]} API"
     try:
@@ -156,12 +205,12 @@ def _online_check(platform: str) -> Check:
 def platform_checks(platforms: tuple[str, ...] = PLATFORMS, *, online: bool = False) -> list[Check]:
     checks = []
     for platform in platforms:
-        local = google_local_check() if platform == "google" else saved_grant_check(platform)
+        local = _local_check(platform)
         checks.append(local)
         if online and local["status"] == "ok":
             checks.append(_online_check(platform))
     checks.append(_check(
-        "Meta Ads", "info", "Handled by Meta's official MCP server, with its own sign-in.",
+        "Meta ad creation", "info", "Creating and editing Meta ads uses Meta's official MCP server, with its own sign-in.",
         "Add it to your client: https://mcp.facebook.com/ads",
     ))
     return checks

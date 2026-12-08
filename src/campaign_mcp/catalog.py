@@ -10,7 +10,8 @@ from anyio import to_thread
 from mcp.server.fastmcp import Image
 from mcp.types import ToolAnnotations
 
-from . import ad_creation, designs, drafts, ga4, google, linkedin, linkedin_ads, posthog, reddit, research, sample_ads, spend, summary, x_ads
+from . import (ad_creation, apple_ads, designs, drafts, ga4, google, linkedin, linkedin_ads, meta_ads, microsoft_ads,
+               posthog, reddit, research, sample_ads, spend, summary, tiktok_ads, x_ads)
 
 MANAGED_META = "campaignManaged"
 CONNECTION_META = "campaignConnection"
@@ -142,6 +143,26 @@ TOOLS = (
     Tool(reddit.list_ads, READ_PROVIDER, "reddit_ads_list_ads", "report", "reddit"),
     Tool(reddit.preview_paused_copy, READ_PROVIDER, "reddit_ads_preview_paused_copy", "report", "reddit"),
     Tool(reddit.get_performance, READ_PROVIDER, "reddit_ads_get_performance", "report", "reddit"),
+    Tool(tiktok_ads.connection_status, READ_PROVIDER, "tiktok_ads_auth_status", "report", "tiktok"),
+    Tool(tiktok_ads.list_advertisers, READ_PROVIDER, "tiktok_ads_list_advertisers", "report", "tiktok"),
+    Tool(tiktok_ads.list_campaigns, READ_PROVIDER, "tiktok_ads_list_campaigns", "report", "tiktok"),
+    Tool(tiktok_ads.list_ad_groups, READ_PROVIDER, "tiktok_ads_list_ad_groups", "report", "tiktok"),
+    Tool(tiktok_ads.list_ads, READ_PROVIDER, "tiktok_ads_list_ads", "report", "tiktok"),
+    Tool(tiktok_ads.get_performance, READ_PROVIDER, "tiktok_ads_get_performance", "report", "tiktok"),
+    Tool(microsoft_ads.connection_status, READ_PROVIDER, "microsoft_ads_auth_status", "report", "microsoft"),
+    Tool(microsoft_ads.list_accounts, READ_PROVIDER, "microsoft_ads_list_accounts", "report", "microsoft"),
+    Tool(microsoft_ads.list_campaigns, READ_PROVIDER, "microsoft_ads_list_campaigns", "report", "microsoft"),
+    Tool(microsoft_ads.list_ad_groups, READ_PROVIDER, "microsoft_ads_list_ad_groups", "report", "microsoft"),
+    Tool(microsoft_ads.get_performance, READ_PROVIDER, "microsoft_ads_get_performance", "report", "microsoft"),
+    Tool(apple_ads.connection_status, READ_PROVIDER, "apple_ads_auth_status", "report", "apple"),
+    Tool(apple_ads.list_ad_accounts, READ_PROVIDER, "apple_ads_list_ad_accounts", "report", "apple"),
+    Tool(apple_ads.list_campaigns, READ_PROVIDER, "apple_ads_list_campaigns", "report", "apple"),
+    Tool(apple_ads.list_ad_groups, READ_PROVIDER, "apple_ads_list_ad_groups", "report", "apple"),
+    Tool(apple_ads.get_performance, READ_PROVIDER, "apple_ads_get_performance", "report", "apple"),
+    Tool(meta_ads.connection_status, READ_PROVIDER, "meta_ads_auth_status", "report", "meta"),
+    Tool(meta_ads.list_ad_accounts, READ_PROVIDER, "meta_ads_list_ad_accounts", "report", "meta"),
+    Tool(meta_ads.list_campaigns, READ_PROVIDER, "meta_ads_list_campaigns", "report", "meta"),
+    Tool(meta_ads.get_performance, READ_PROVIDER, "meta_ads_get_performance", "report", "meta"),
     Tool(summary.ads_summary, READ_PROVIDER, access="report"),
     Tool(ga4.connection_status, READ_PROVIDER, "ga4_auth_status"),
     Tool(ga4.list_properties, READ_PROVIDER, "ga4_list_properties"),

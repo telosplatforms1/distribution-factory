@@ -9,7 +9,8 @@ from typing import get_args
 from mcp.server.fastmcp import FastMCP
 
 from .catalog import AD_CREATIVE_CHECK, LANDING_PAGE_GUIDANCE, campaign, merge_tools, register_tools
-from . import doctor, drafts, ga4, linkedin, local_research, oauth, posthog, reddit, research, spend, summary, x_ads
+from . import (apple_ads, doctor, drafts, ga4, linkedin, local_research, meta_ads, microsoft_ads, oauth, posthog,
+               reddit, research, spend, summary, tiktok_ads, x_ads)
 from .plugins import load_plugins
 
 INSTRUCTIONS = (
@@ -34,7 +35,9 @@ INSTRUCTIONS = (
     "Show the advertiser the preview, including the image variations from ad_preview_image. "
     "Keep shared restrictions such as countries on every platform. "
     "The advertiser can review and approve the exact preview in the local approve-ad command. "
-    "To change a budget, pause or resume a Google, LinkedIn or Reddit campaign, read it with get_spend_state, "
+    "TikTok, Microsoft Advertising, Apple Ads and Meta have read-only list and performance tools. "
+    "To change a budget, pause or resume a Google, LinkedIn, Reddit, TikTok, Microsoft Advertising or Apple Ads "
+    "campaign, read it with get_spend_state, "
     "then call prepare_spend_change and show the before and after values with the approve_command. "
     "The advertiser approves the exact revision in their own terminal. Call apply_spend_change only after "
     "they confirm, and never approve or run the approval command on their behalf. "
@@ -79,9 +82,13 @@ def main() -> None:
     sign_in.add_argument("--reporting", action="store_true", help="LinkedIn: also request r_ads_reporting")
     sign_in.add_argument("--page-write", action="store_true",
                          help="LinkedIn: also request w_organization_social for Page-owned ad images")
+    sign_in.add_argument("--team-id", help="Apple Ads: the teamId shown with your API key")
+    sign_in.add_argument("--key-id", help="Apple Ads: the keyId shown with your API key")
+    sign_in.add_argument("--private-key", type=Path, help="Apple Ads: path to the EC private key (PEM) you generated")
     status = commands.add_parser("status", help="Check ads account access")
-    sign_in.add_argument("--provider", choices=("linkedin", "reddit", "x"), default="linkedin")
-    status.add_argument("--provider", choices=("linkedin", "reddit", "x", "ga4", "posthog"), default="linkedin")
+    ad_providers = ("linkedin", "reddit", "x", "tiktok", "microsoft", "apple", "meta")
+    sign_in.add_argument("--provider", choices=ad_providers, default="linkedin")
+    status.add_argument("--provider", choices=(*ad_providers, "ga4", "posthog"), default="linkedin")
     doctor_parser = commands.add_parser("doctor", help="Check the install, ad platform sign-ins and optional features")
     doctor_parser.add_argument("--online", action="store_true", help="Also confirm each platform accepts the sign-in")
     doctor_parser.add_argument("--platform", action="append", choices=doctor.PLATFORMS)
@@ -92,7 +99,7 @@ def main() -> None:
     summary_parser.add_argument("--days", type=int, default=7)
     summary_parser.add_argument("--start-date")
     summary_parser.add_argument("--end-date")
-    summary_parser.add_argument("--platform", action="append", choices=("reddit", "google", "linkedin"))
+    summary_parser.add_argument("--platform", action="append", choices=tuple(summary.SOURCES))
     commands.add_parser("research-worker", help="Run the local campaign research scheduler")
     research_now = commands.add_parser("research-now", help="Search the saved local topics now")
     research_now.add_argument("--topic", help="Search only this saved topic")
@@ -208,7 +215,8 @@ def main() -> None:
         except drafts.DraftError as error:
             parser.exit(1, f"{error}\n")
 
-    provider = {"linkedin": linkedin, "reddit": reddit, "x": x_ads, "ga4": ga4, "posthog": posthog}[args.provider]
+    provider = {"linkedin": linkedin, "reddit": reddit, "x": x_ads, "ga4": ga4, "posthog": posthog,
+                "tiktok": tiktok_ads, "microsoft": microsoft_ads, "apple": apple_ads, "meta": meta_ads}[args.provider]
     if args.command == "status":
         result = provider.connection_status()
         print(result["message"])
@@ -222,13 +230,36 @@ def main() -> None:
         print(result["message"])
         sys.exit(0 if result["status"] == "connected" else 1)
 
-    client_id_env = {"linkedin": "LINKEDIN_CLIENT_ID", "reddit": "REDDIT_ADS_CLIENT_ID"}[args.provider]
+    client_id_env = {"linkedin": "LINKEDIN_CLIENT_ID", "reddit": "REDDIT_ADS_CLIENT_ID", "tiktok": "TIKTOK_ADS_APP_ID",
+                     "microsoft": microsoft_ads.CLIENT_ID_ENV, "apple": "APPLE_ADS_CLIENT_ID",
+                     "meta": "META_APP_ID"}[args.provider]
     client_id = args.client_id or os.environ.get(client_id_env)
     if not client_id:
         sign_in.error(f"set {client_id_env} or pass --client-id")
 
+    def secret(env: str, prompt: str) -> str:
+        value = os.environ.get(env)
+        if not value and sys.stdin.isatty():
+            value = getpass(f"{prompt}: ")
+        if not value:
+            sign_in.error(f"set {env} or run login in an interactive terminal")
+        return value
+
     try:
-        if provider is reddit:
+        if provider is tiktok_ads:
+            result = tiktok_ads.login(client_id, secret("TIKTOK_ADS_APP_SECRET", "TikTok app secret"))
+        elif provider is meta_ads:
+            result = meta_ads.login(client_id, secret("META_APP_SECRET", "Meta app secret"))
+        elif provider is microsoft_ads:
+            result = microsoft_ads.login(client_id, secret(microsoft_ads.DEVELOPER_TOKEN_ENV, "Microsoft Advertising developer token"))
+        elif provider is apple_ads:
+            team_id = args.team_id or os.environ.get("APPLE_ADS_TEAM_ID")
+            key_id = args.key_id or os.environ.get("APPLE_ADS_KEY_ID")
+            key_path = args.private_key or (Path(os.environ["APPLE_ADS_PRIVATE_KEY"]) if os.environ.get("APPLE_ADS_PRIVATE_KEY") else None)
+            if not (team_id and key_id and key_path):
+                sign_in.error("Apple Ads needs --team-id, --key-id and --private-key (or the APPLE_ADS_* variables)")
+            result = apple_ads.login(client_id, team_id, key_id, key_path)
+        elif provider is reddit:
             client_secret = os.environ.get("REDDIT_ADS_CLIENT_SECRET")
             if not client_secret and sys.stdin.isatty():
                 client_secret = getpass("Reddit Ads app secret: ")

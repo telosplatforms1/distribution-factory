@@ -119,6 +119,10 @@ def _read_grant(provider: str, login_command: str) -> Grant:
     return grant
 
 
+# Providers whose own apps issue refresh tokens. Each module exposes refresh(grant) -> Grant.
+REFRESHING_PROVIDERS = {"x": "x_ads", "microsoft": "microsoft_ads"}
+
+
 def load_grant(provider: str, login_command: str) -> Grant:
     from .credential_context import request_grant
 
@@ -126,7 +130,7 @@ def load_grant(provider: str, login_command: str) -> Grant:
     if provided is not None:
         return provided
     grant = _read_grant(provider, login_command)
-    if provider == "x" and grant.refresh_token and grant.expires_at <= time.time() + 30:
+    if provider in REFRESHING_PROVIDERS and grant.refresh_token and grant.expires_at <= time.time() + 30:
         # Processes using the same profile must consume each rotating refresh token once.
         with sqlite3.connect(credential_path(provider).with_suffix(".lock"), timeout=30) as lock:
             lock.execute("BEGIN IMMEDIATE")
@@ -135,7 +139,8 @@ def load_grant(provider: str, login_command: str) -> Grant:
                 return grant
             if grant.issuer:
                 return _broker_refresh(provider, grant)
-            from .x_ads import refresh
+            from importlib import import_module
+            refresh = import_module(f".{REFRESHING_PROVIDERS[provider]}", __package__).refresh
             try:
                 updated = refresh(grant)
             except SignInError as error:
@@ -174,6 +179,7 @@ def await_authorization(
     *,
     port: int = 0,
     path: str = "/callback",
+    code_param: str = "code",
 ) -> tuple[str, str]:
     state = secrets.token_urlsafe(32)
     authorization_code = None
@@ -199,7 +205,7 @@ def await_authorization(
                 self.send_error(400, "Invalid OAuth state")
                 return
 
-            authorization_code = params.get("code", [""])[0]
+            authorization_code = params.get(code_param, [""])[0]
             denied = "error" in params or not authorization_code
             self.send_response(400 if denied else 200)
             self.send_header("Content-Type", "text/plain; charset=utf-8")
@@ -224,6 +230,19 @@ def await_authorization(
     if not authorization_code:
         raise SignInError("Sign-in timed out.")
     return authorization_code, redirect_uri
+
+
+def save_app_settings(provider: str, values: dict) -> None:
+    """Save non-token settings of the user's own provider app, such as a developer token, in a user-only file."""
+    save_private_json(credential_path(f"{provider}-app"), values)
+
+
+def load_app_settings(provider: str) -> dict:
+    try:
+        values = json.loads(credential_path(f"{provider}-app").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return values if isinstance(values, dict) else {}
 
 
 def exchange_code(

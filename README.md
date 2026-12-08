@@ -4,7 +4,8 @@ Campaign MCP is a local MCP server that helps you grow an app with paid
 acquisition. Connect it to Claude Code, Codex or another MCP client, sign in
 to your ad accounts with your own developer apps, and ask the agent to:
 
-- report spend and performance across Google, Reddit, LinkedIn and X Ads
+- report spend and performance across Google, Meta, Reddit, LinkedIn, X, TikTok,
+  Microsoft Advertising and Apple Ads
 - plan budgets and compare campaigns by cost per signup and projected ROI
 - change daily budgets, pause or resume campaigns after you approve each change
 - tie ad results to product usage with read-only GA4 and PostHog analytics
@@ -77,7 +78,11 @@ else's servers. Tokens are saved in user-only files under
 | X Ads | Developer app with Ads API access | X reviews Ads API access | `campaign-mcp login --provider x` |
 | Google Ads | Cloud project and OAuth client | Production accounts need Explorer access | `gcloud auth application-default login` |
 | LinkedIn Ads | Developer app with the Advertising API product | LinkedIn reviews the request | `campaign-mcp login --provider linkedin` |
-| Meta Ads | Nothing; uses Meta's official MCP | None | Sign in through your MCP client |
+| Meta Ads (reporting) | Meta app with Facebook Login | None in development mode | `campaign-mcp login --provider meta` |
+| Meta Ads (creating ads) | Nothing; uses Meta's official MCP | None | Sign in through your MCP client |
+| TikTok Ads | TikTok for Business developer app | TikTok reviews new apps | `campaign-mcp login --provider tiktok` |
+| Microsoft Advertising | Entra app registration and a developer token | None for the developer token | `campaign-mcp login --provider microsoft` |
+| Apple Ads | API user and a public key in Apple Ads | None | `campaign-mcp login --provider apple` |
 
 **Reddit Ads.** In [Reddit Ads](https://ads.reddit.com), open **Business** →
 **Developer Portal** → **Developer Applications** and click **Create App**.
@@ -127,8 +132,14 @@ are reviewed by LinkedIn, so start this one first. Once approved:
 uv run campaign-mcp login --provider linkedin --client-id YOUR_LINKEDIN_CLIENT_ID
 ```
 
-**Meta Ads.** Add Meta's official server to your client and sign in when it
-asks: `claude mcp add --transport http meta-ads https://mcp.facebook.com/ads`.
+**Meta Ads.** For creating and editing ads, add Meta's official server to your
+client and sign in when it asks:
+`claude mcp add --transport http meta-ads https://mcp.facebook.com/ads`.
+To include Meta in `ads_summary` and the read-only Meta tools, see
+[Connect Meta Ads reporting](#connect-meta-ads-reporting).
+
+**TikTok, Microsoft Advertising and Apple Ads.** See
+[Connect TikTok, Microsoft Advertising and Apple Ads](#connect-tiktok-microsoft-advertising-and-apple-ads).
 
 Every login requests read access. Add `--write` when you want the agent to
 create paused ads. The platform sections below cover write access and each
@@ -275,8 +286,12 @@ Ask your MCP client **“Show me my ads summary”** or run `campaign-mcp summar
 with the same credential profile. The summary includes spend, impressions,
 clicks, eCPM, CPC, and CTR overall and by platform for the last seven complete
 calendar dates. Use `--days 30`, both `--start-date` and `--end-date` for an
-inclusive date range, or repeat `--platform` to filter. Google uses the account's
-time zone. Reddit and LinkedIn use UTC.
+inclusive date range, or repeat `--platform` to filter. Google, Meta, X,
+TikTok and Microsoft Advertising use each account's time zone. Reddit,
+LinkedIn and Apple Ads use UTC. Without `--platform`, platforms you have not
+connected are listed as `not_connected` and do not make the summary partial.
+X Ads uses the Ads API `stats` endpoint with your OAuth 2.0 sign-in and counts
+`billed_charge_local_micro` as spend for the `ALL_ON_TWITTER` placement.
 
 The rollup recalculates rates from the underlying totals and groups monetary
 metrics by currency without applying exchange rates. It identifies missing
@@ -302,9 +317,103 @@ performance report. Inventory includes ads with no activity in the report dates.
   `r_ads_reporting`. Add `--write` and `--page-write` to keep write and Page
   permissions in the same grant.
 
+- TikTok uses `tiktok_ads_list_advertisers`, `tiktok_ads_list_campaigns`,
+  `tiktok_ads_list_ad_groups` and `tiktok_ads_list_ads`.
+  `tiktok_ads_get_performance` reports at advertiser, campaign, ad group or ad
+  level in the advertiser's currency and time zone.
+- Microsoft Advertising uses `microsoft_ads_list_accounts`,
+  `microsoft_ads_list_campaigns` and `microsoft_ads_list_ad_groups`.
+  `microsoft_ads_get_performance` runs an account, campaign or ad group report.
+- Apple Ads uses `apple_ads_list_ad_accounts`, `apple_ads_list_campaigns` and
+  `apple_ads_list_ad_groups`. `apple_ads_get_performance` returns App Store
+  campaign, ad group, keyword or search term reports with spend, impressions,
+  taps and installs.
+- Meta uses `meta_ads_list_ad_accounts`, `meta_ads_list_campaigns` and
+  `meta_ads_get_performance` (Insights at account, campaign, ad set or ad level).
+
 The Google and LinkedIn performance tools return spend, impressions, clicks,
 CTR as a percentage, eCPM, CPC, conversions, conversion value, CPA, and ROAS.
 Unavailable metrics and ratios with a zero denominator are null.
+
+## Connect TikTok, Microsoft Advertising and Apple Ads
+
+Each platform uses an app or API user that you create yourself. Secrets are
+entered at a terminal prompt or read from the environment, and only the tokens
+the connector needs are saved in user-only files in your profile.
+
+**TikTok Ads.** In the [TikTok API for Business portal](https://business-api.tiktok.com/portal),
+create a developer app with the Ad Account Management and Reporting
+permissions (add Campaign Management to change budgets and status). Set the
+advertiser redirect URL to `http://127.0.0.1:8765/tiktok/callback`. TikTok
+reviews new apps before they work. Then sign in and choose the advertiser
+accounts to authorize:
+
+```sh
+export TIKTOK_ADS_APP_SECRET=...   # or enter it at the prompt
+uv run campaign-mcp login --provider tiktok --client-id YOUR_TIKTOK_APP_ID
+```
+
+The app secret is used once for the token exchange and is not saved.
+
+**Microsoft Advertising.** Register an app in
+[Microsoft Entra](https://entra.microsoft.com) under **App registrations**, with
+supported account types that include personal Microsoft accounts, and add a
+**Mobile and desktop applications** redirect URI
+`http://127.0.0.1/microsoft/callback`. No client secret is needed. Get a
+developer token from the
+[Microsoft Advertising Developer Portal](https://developers.ads.microsoft.com/Account).
+Campaign MCP uses the v13 REST API, since Microsoft turns off the SOAP API on
+31 January 2027.
+
+```sh
+export MICROSOFT_ADS_DEVELOPER_TOKEN=...   # or enter it at the prompt
+uv run campaign-mcp login --provider microsoft --client-id YOUR_ENTRA_APP_CLIENT_ID
+```
+
+The access token renews with the saved refresh token. The developer token is
+saved in a user-only `microsoft-app.json`.
+
+**Apple Ads.** Apple Ads uses the
+[Apple Ads Platform API](https://developer.apple.com/documentation/apple-ads-platform-api),
+which replaces the Campaign Management API v5 that Apple shuts down on
+26 January 2027. An account administrator invites you as an API user. Then
+create a key pair and upload the public key in **Account Settings** → **API**:
+
+```sh
+openssl ecparam -genkey -name prime256v1 -noout -out private-key.pem
+openssl ec -in private-key.pem -pubout -out public-key.pem
+uv run campaign-mcp login --provider apple --client-id SEARCHADS.xxxx \
+  --team-id SEARCHADS.xxxx --key-id xxxx --private-key private-key.pem
+```
+
+The login signs a client secret with your private key. The secret is valid for
+up to 180 days and mints hourly access tokens. Only the signed secret is saved,
+not the private key. `campaign-mcp doctor` warns two weeks before it expires;
+run the login again to renew it.
+
+Apple Ads builds ads from your App Store product pages, so Campaign MCP does
+not upload creative to Apple. It reports App Store campaigns and changes their
+budgets and status.
+
+**Verification status.** The TikTok, Microsoft Advertising, Apple Ads, Meta
+reporting and X summary connectors are tested against mocked responses that
+follow each platform's documentation as of December 2026. They have not yet
+been run against live ad accounts. Please open an issue with the request and
+the redacted response if a platform answers differently.
+
+## Connect Meta Ads reporting
+
+Meta's official MCP server stays the way to create and edit Meta ads. To add
+Meta to `ads_summary` and the read-only Meta tools, create a
+[Meta app](https://developers.facebook.com/apps) with **Facebook Login** and
+the Marketing API, add `http://127.0.0.1:8765/meta/callback` as a valid OAuth
+redirect URI, and sign in. Campaign MCP requests only `ads_read`, uses Graph
+API v27.0, and keeps the 60 day long-lived token.
+
+```sh
+export META_APP_SECRET=...   # or enter it at the prompt
+uv run campaign-mcp login --provider meta --client-id YOUR_META_APP_ID
+```
 
 ## Connect Google Ads and Meta Ads
 
@@ -419,8 +528,9 @@ preview after a connection failure to check the existing campaign first.
 
 ## Change budgets, pause or resume campaigns
 
-Campaign MCP can set a daily budget, pause, or resume a Google Ads campaign,
-a LinkedIn campaign, or a Reddit campaign or ad group. Each change needs the
+Campaign MCP can set a daily budget, pause, or resume a Google Ads,
+LinkedIn, Microsoft Advertising or Apple Ads campaign, or a Reddit or TikTok
+campaign or ad group. Each change needs the
 advertiser's approval in their own terminal, the same way as ad creation.
 
 1. `get_spend_state` reads the current status and daily budget.
@@ -439,10 +549,14 @@ The change is refused if the live value moved after the proposal was prepared.
 Calling `apply_spend_change` again after a lost response verifies the change
 without writing twice. Budgets use the account currency. Google refuses
 shared budgets. Reddit campaigns without campaign budget optimization keep
-budgets on their ad groups, so pass `level="ad_group"` for those. Writes need
+budgets on their ad groups, so pass `level="ad_group"` for those. TikTok
+campaigns without a campaign budget work the same way. Microsoft Advertising
+refuses shared budgets. Writes need
 the provider's write authorization: Google Ads credentials with write access,
 `campaign-mcp login --provider linkedin --write` (rw_ads), or
-`campaign-mcp login --provider reddit --write` (adsedit). `list_spend_changes`
+`campaign-mcp login --provider reddit --write` (adsedit). TikTok, Microsoft
+Advertising and Apple Ads use the permissions of the app or API user role you
+set up. `list_spend_changes`
 shows past proposals. These tools run only in the local server, not in hosted mode.
 
 ## Use Ads Manager when an MCP action is unavailable
