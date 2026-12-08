@@ -18,6 +18,19 @@ Everything runs on your machine with your own provider apps and accounts.
 No intermediary sign-in or hosting service is involved unless you install an
 extension that adds one.
 
+## What works today and what's missing
+
+| Area | Works today | Missing |
+| --- | --- | --- |
+| Ad reporting | Google, Reddit and LinkedIn inventory and performance reports, plus one cross-platform `ads_summary`. X through X's Ads MCP. Meta through Meta's official MCP. | X and Meta are not in `ads_summary`. No TikTok, Apple Search Ads or Microsoft Ads. |
+| Spend | Set a daily budget, pause or resume on Google, LinkedIn and Reddit, each approved in your terminal. | No spend changes on X or Meta from Campaign MCP. No automatic budget rules or caps. |
+| Making ads | Paused Google Responsive Display ads, LinkedIn Single Image ads and copies of existing Reddit ads, from a shared preview you approve. | No Google Search or Performance Max ads, no new Reddit ads from new creative, no video ads. LinkedIn is limited to the US and Canada in English. Image generation comes from your MCP client's own tools. |
+| Analysis | Cost per signup, CAC and projected ROI in the demo. Read-only GA4 reports and PostHog trends and HogQL queries. | No Stripe or revenue data, no app store data, no attribution joining ad clicks to signups automatically. |
+| Landing pages | Brand `DESIGN.md` library, saved example pages, and the Impeccable skill for building pages. | No built-in hosting. Publishing uses your own site's deploy. |
+| Research | Saved topics with scheduled searches on X (Grok) and Reddit and the news (Perplexity), using your own keys. | No other sources, such as Hacker News or app reviews. |
+| Setup | `campaign-mcp doctor`, `campaign-mcp demo` with fictional data, and your own developer app on every platform. | No package on PyPI yet, so installs come from a git checkout. |
+| Outreach | Not in scope by design. See [No outreach](#no-outreach). | Nothing planned. |
+
 ## Set up in 10 minutes
 
 You need Python 3.11+, [uv](https://docs.astral.sh/uv/) and git. Ten minutes
