@@ -50,6 +50,9 @@ class SignInBroker:
     # Terminal sign-in: login(platforms, write) opens the browser, waits for consent,
     # saves each grant and returns {"connections": {platform: {"status", "message"}}}.
     login: Callable[[tuple[str, ...], bool], dict] | None = None
+    # Base URL that relays a platform's API calls for grants this broker issued, adding
+    # the broker's own app credentials (such as a developer token) on its server.
+    api_relay: Callable[[str], str | None] | None = None
 
     def covers(self, provider: str) -> bool:
         return not self.providers or provider in self.providers
@@ -169,6 +172,14 @@ def load_grant(provider: str, login_command: str) -> Grant:
         message = "Request a new sign-in link in your chat." if grant.issuer else f"Run {login_command} again."
         raise GrantUnavailable("expired", message)
     return grant
+
+
+def api_relay(provider: str, grant: Grant) -> str | None:
+    """Return the broker's API relay for a grant it issued, or None to call the platform directly."""
+    broker = sign_in_broker()
+    if not grant.issuer or broker is None or broker.api_relay is None:
+        return None
+    return broker.api_relay(provider)
 
 
 def _broker_refresh(provider: str, grant: Grant) -> Grant:

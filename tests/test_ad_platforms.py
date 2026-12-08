@@ -388,6 +388,28 @@ class MicrosoftAdsTests(ProfileTestCase):
         self.assertEqual(exchange.call_args.args[1]["client_id"], "entra-app")
         self.assertNotIn("client_secret", exchange.call_args.args[1])
 
+    def test_broker_grants_call_through_the_broker_relay_without_a_developer_token(self):
+        grant = oauth.Grant("ms-token", time.time() + 3600, (microsoft_ads.ADS_SCOPE,), "refresh-1",
+                            issuer="https://broker.example/api/campaign-mcp")
+        broker = oauth.SignInBroker(refresh=lambda provider, grant: grant, signed_out_message="",
+                                    api_relay=lambda provider: "https://broker.example/api/campaign-mcp/v1/microsoft/api")
+        oauth.save_app_settings("microsoft", {})
+        self.enterContext(patch.object(oauth, "sign_in_broker", return_value=broker))
+        sent = []
+        transport = httpx.MockTransport(lambda request: sent.append(request) or httpx.Response(200, json={}))
+        real_client = httpx.Client
+        self.enterContext(patch.object(httpx, "Client", lambda **options: real_client(transport=transport, **options)))
+        with MICROSOFT_CLIENT(grant, None, "5000") as client:
+            client.post(f"{microsoft_ads.CAMPAIGN_API}/Campaigns/QueryByIds", json={})
+        self.assertEqual(str(sent[0].url), "https://broker.example/api/campaign-mcp/v1/microsoft/api/"
+                                           "campaign/CampaignManagement/v13/Campaigns/QueryByIds")
+        self.assertEqual(sent[0].headers["host"], "broker.example")
+        self.assertNotIn("developertoken", sent[0].headers)
+        self.assertEqual(sent[0].headers["customerid"], "5000")
+
+
+MICROSOFT_CLIENT = microsoft_ads._client
+
 
 # ---------------------------------------------------------------------------
 # Meta and X in ads_summary

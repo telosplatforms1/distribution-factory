@@ -94,18 +94,30 @@ def developer_token() -> str:
     return token
 
 
-def _client(grant: oauth.Grant, token: str, customer_id: str | None = None, account_id: str | None = None) -> httpx.Client:
-    headers = {"Authorization": f"Bearer {grant.access_token}", "DeveloperToken": token,
+def _client(grant: oauth.Grant, token: str | None, customer_id: str | None = None, account_id: str | None = None) -> httpx.Client:
+    headers = {"Authorization": f"Bearer {grant.access_token}",
                "Accept": "application/json", "Content-Type": "application/json"}
     if customer_id:
         headers["CustomerId"] = customer_id
     if account_id:
         headers["CustomerAccountId"] = account_id
-    return httpx.Client(headers=headers, timeout=60)
+    relay = oauth.api_relay("microsoft", grant)
+    if relay is None:
+        headers["DeveloperToken"] = token or developer_token()
+        return httpx.Client(headers=headers, timeout=60)
+
+    # A sign-in broker's relay adds its developer token server-side. Calls keep their
+    # Microsoft paths under the relay, e.g. {relay}/campaign/CampaignManagement/v13/...
+    def through_relay(request: httpx.Request) -> None:
+        service = request.url.host.split(".", 1)[0]
+        request.url = httpx.URL(f"{relay.rstrip('/')}/{service}{request.url.raw_path.decode()}")
+        request.headers["Host"] = request.url.netloc.decode()
+
+    return httpx.Client(headers=headers, timeout=60, event_hooks={"request": [through_relay]})
 
 
 def _session(customer_id: str | None = None, account_id: str | None = None) -> httpx.Client:
-    return _client(oauth.load_grant("microsoft", LOGIN), developer_token(), customer_id, account_id)
+    return _client(oauth.load_grant("microsoft", LOGIN), None, customer_id, account_id)
 
 
 def _call(client: httpx.Client, method: str, url: str, body: dict, *, mutation: bool = False) -> dict:
@@ -134,7 +146,7 @@ def _accounts(client: httpx.Client) -> list[dict]:
 
 def check_access(grant: oauth.Grant, token: str | None = None) -> dict[str, str]:
     try:
-        with _client(grant, token or developer_token()) as client:
+        with _client(grant, token) as client:
             accounts = _accounts(client)
     except (MicrosoftAdsError, KeyError, TypeError) as error:
         return {"status": getattr(error, "status", "invalid_response"),
