@@ -10,7 +10,7 @@ from campaign_mcp import oauth, reddit
 
 
 class RedditLoginTests(unittest.TestCase):
-    def test_oauth_requests_only_read_access_and_saves_only_the_token(self):
+    def test_read_only_oauth_requests_only_read_access_and_saves_only_the_token(self):
         redirect_uri = "http://127.0.0.1:8765/reddit/callback"
         token = httpx.Response(200, json={"access_token": "test-token", "expires_in": 3600})
         businesses = httpx.Response(200, json={"data": [{"name": "private-business"}]})
@@ -19,7 +19,7 @@ class RedditLoginTests(unittest.TestCase):
                 patch.object(oauth, "await_authorization", return_value=("test-code", redirect_uri)) as consent, \
                 patch.object(httpx, "post", return_value=token) as exchange, \
                 patch.object(httpx.Client, "get", return_value=businesses) as probe:
-            self.assertEqual(reddit.login("test-client", "test-secret")["status"], "connected")
+            self.assertEqual(reddit.login("test-client", "test-secret", write=False)["status"], "connected")
             self.assertEqual(consent.call_args.args[1]["scope"], "adsread")
             self.assertEqual(consent.call_args.kwargs, {"port": 8765, "path": "/reddit/callback"})
             self.assertEqual(exchange.call_args.kwargs["auth"], ("test-client", "test-secret"))
@@ -38,7 +38,7 @@ class RedditLoginTests(unittest.TestCase):
                 patch.object(httpx, "post", return_value=token), \
                 patch.object(httpx.Client, "get", return_value=httpx.Response(403)):
             with self.assertRaisesRegex(oauth.SignInError, "Reddit denied Ads API access"):
-                reddit.login("test-client", "test-secret")
+                reddit.login("test-client", "test-secret", write=False)
             self.assertFalse(oauth.credential_path("reddit").exists())
 
 

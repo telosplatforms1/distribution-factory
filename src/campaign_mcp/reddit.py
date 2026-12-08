@@ -15,7 +15,7 @@ ADS_API = "https://ads-api.reddit.com/api/v3"
 CALLBACK_PORT = 8765
 CALLBACK_PATH = "/reddit/callback"
 LOGIN_COMMAND = "campaign-mcp login --provider reddit"
-WRITE_LOGIN_COMMAND = f"{LOGIN_COMMAND} --write"
+WRITE_LOGIN_COMMAND = LOGIN_COMMAND
 DEFAULT_REPORT_FIELDS = ("SPEND", "IMPRESSIONS", "CLICKS", "CTR", "CPC", "ECPM")
 
 
@@ -235,7 +235,7 @@ def check_access(grant: oauth.Grant) -> dict[str, str]:
     return {"status": "connected", "message": "Reddit Ads API access verified."}
 
 
-def login(client_id: str, client_secret: str, *, write: bool = False) -> dict[str, str]:
+def login(client_id: str, client_secret: str, *, write: bool = True) -> dict[str, str]:
     code, redirect_uri = oauth.await_authorization(
         AUTHORIZE_URL,
         {"client_id": client_id, "scope": "adsread,adsedit" if write else "adsread", "duration": "temporary"},

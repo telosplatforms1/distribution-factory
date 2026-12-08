@@ -20,7 +20,8 @@ GRAPH = f"https://graph.facebook.com/{API_VERSION}"
 AUTHORIZE_URL = f"https://www.facebook.com/{API_VERSION}/dialog/oauth"
 CALLBACK_PORT = 8765
 CALLBACK_PATH = "/meta/callback"
-SCOPES = ("ads_read",)
+SCOPES = ("ads_read", "ads_management", "business_management")
+READ_ONLY_SCOPES = ("ads_read",)
 LOGIN = "campaign-mcp login --provider meta"
 PLATFORM = "Meta Ads"
 Level = Literal["account", "campaign", "adset", "ad"]
@@ -56,16 +57,21 @@ def _token_request(params: dict[str, str]) -> tuple[str, float]:
     return token, time.time() + expires_in
 
 
-def login(app_id: str, app_secret: str) -> dict[str, str]:
-    """Authorize read-only ads access with the advertiser's own Meta app and keep a long-lived token."""
+def login(app_id: str, app_secret: str, *, read_only: bool = False) -> dict[str, str]:
+    """Authorize ads access with the advertiser's own Meta app and keep a long-lived token.
+
+    By default this asks for every ads permission (ads_read, ads_management, business_management);
+    read_only asks for ads_read alone. Campaign MCP's Meta tools only read today.
+    """
+    scopes = READ_ONLY_SCOPES if read_only else SCOPES
     code, redirect_uri = oauth.await_authorization(
-        AUTHORIZE_URL, {"client_id": app_id, "scope": ",".join(SCOPES)}, port=CALLBACK_PORT, path=CALLBACK_PATH,
+        AUTHORIZE_URL, {"client_id": app_id, "scope": ",".join(scopes)}, port=CALLBACK_PORT, path=CALLBACK_PATH,
     )
     short, _ = _token_request({"client_id": app_id, "client_secret": app_secret,
                                "redirect_uri": redirect_uri, "code": code})
     token, expires_at = _token_request({"grant_type": "fb_exchange_token", "client_id": app_id,
                                         "client_secret": app_secret, "fb_exchange_token": short})
-    grant = oauth.Grant(token, expires_at, SCOPES, client_id=app_id)
+    grant = oauth.Grant(token, expires_at, scopes, client_id=app_id)
     status = check_access(grant)
     if status["status"] not in {"connected", "no_ad_accounts"}:
         raise oauth.SignInError(status["message"])

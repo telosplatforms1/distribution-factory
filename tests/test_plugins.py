@@ -88,13 +88,39 @@ class GatewayLoginTests(unittest.TestCase):
             name="telos", providers=("reddit", "linkedin"), login=login))
         code, output = self._run("--via", "telos")
         self.assertEqual(code, 0)
-        self.assertEqual(calls, [(("reddit", "linkedin"), False)])
+        self.assertEqual(calls, [(("reddit", "linkedin"), True)])
         self.assertIn("reddit: connected", output)
 
+        calls.clear()
+        code, _ = self._run("--via", "telos", "--provider", "reddit", "--read-only")
+        self.assertEqual(calls, [(("reddit",), False)])
         code, output = self._run("--via", "telos", "--provider", "tiktok")
         self.assertEqual(code, 1)
         self.assertIn("does not sign in to tiktok", output)
         self.assertEqual(len(calls), 1)
+
+    def test_own_app_login_requests_full_access_unless_read_only(self):
+        from campaign_mcp import linkedin, x_ads
+
+        with patch.object(linkedin, "login", return_value={"message": "ok"}) as login:
+            self._run_ok("--provider", "linkedin", "--client-id", "app")
+            self.assertEqual(login.call_args.kwargs, {"write": True, "reporting": True, "page_write": True})
+            self._run_ok("--provider", "linkedin", "--client-id", "app", "--read-only")
+            self.assertEqual(login.call_args.kwargs, {"write": False, "reporting": True, "page_write": False})
+        with patch.object(x_ads, "login", return_value={"message": "ok", "status": "connected"}) as login:
+            self._run("--provider", "x", "--client-id", "app")
+            self.assertEqual(login.call_args.kwargs, {"write": True})
+
+    def _run_ok(self, *args):
+        import io
+        import sys
+        from contextlib import redirect_stdout
+
+        from campaign_mcp import cli
+
+        with patch.object(sys, "argv", ["campaign-mcp", "login", *args]), redirect_stdout(io.StringIO()):
+            cli.main()
+
 
     def test_signed_out_message_only_points_to_the_gateway_for_its_platforms(self):
         import os

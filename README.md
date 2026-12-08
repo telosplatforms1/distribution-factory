@@ -82,8 +82,9 @@ There are two ways to connect:
   **Privacy:** for Reddit, LinkedIn and Google the Telos gateway's provider
   apps sign you in, so Telos holds those refresh tokens and issues your local
   access tokens. The X token stays on your machine.
-  It requests read-only scopes unless you add `--write`, plus LinkedIn
-  reporting access for summaries. Your ad data is read directly from each
+  Like self-hosted sign-in, it requests full access by default: ads write,
+  LinkedIn reporting and LinkedIn Page posting. Add `--read-only` to grant
+  read and reporting access only. Your ad data is read directly from each
   platform by your local server, not through the gateway. Revoke access at any
   time in each platform's connected-apps settings.
 
@@ -161,9 +162,14 @@ To include Meta in `ads_summary` and the read-only Meta tools, see
 **TikTok, Microsoft Advertising and Apple Ads.** See
 [Connect TikTok, Microsoft Advertising and Apple Ads](#connect-tiktok-microsoft-advertising-and-apple-ads).
 
-Every login requests read access. Add `--write` when you want the agent to
-create paused ads. The platform sections below cover write access and each
-platform's ad formats.
+Every login requests the broadest access each platform offers this tool,
+including write, so you sign in once and every feature works. Writes still
+go through you: new ads are created paused after you approve them in the
+terminal (`approve-ad`), and budget, pause and resume changes need
+`approve-spend`. Add `--read-only` to any login to grant read and reporting
+access only. TikTok, Microsoft Advertising and Apple Ads set permissions in
+the developer app or API user role rather than at sign-in, so give that app or
+role the access you want.
 
 ### 6. Optional features
 
@@ -182,8 +188,8 @@ Run `uv run campaign-mcp doctor` again. When it says **Ready**, ask your agent
 1. In the [X developer portal](https://developer.x.com/), create or select an app
    with Ads API access and enable **OAuth 2.0** as a public (native) client.
 2. Add the callback `http://127.0.0.1:8765/x/callback`.
-3. Sign in with the app's OAuth 2.0 client ID. Add `--write` for ads and media
-   permissions.
+3. Sign in with the app's OAuth 2.0 client ID. Login requests ads read, ads
+   write and media permissions (`--read-only` asks for read only).
 
 ```sh
 export X_ADS_CLIENT_ID=YOUR_X_CLIENT_ID   # or pass --client-id
@@ -221,10 +227,13 @@ For LinkedIn Ads write access, add the advertiser's account under **Products**
 Verify your ad account role allows the requested changes. Then run:
 
 ```sh
-campaign-mcp login --provider linkedin --client-id YOUR_LINKEDIN_CLIENT_ID --write
+campaign-mcp login --provider linkedin --client-id YOUR_LINKEDIN_CLIENT_ID
 ```
 
-The prompt requests `rw_ads` and saves the resulting grant locally.
+The prompt requests `rw_ads`, `r_ads_reporting` and `w_organization_social`
+and saves the resulting grant locally. Add the Community Management API (or
+Share on LinkedIn) product to your app for `w_organization_social`; without
+it LinkedIn rejects the sign-in, and `--read-only` signs in without it.
 
 ### Prepare a paused LinkedIn Single Image Ad
 
@@ -236,7 +245,7 @@ account currency such as `CAD 10/day`. Use the audience settings
 
 LinkedIn requires the image and the Direct Sponsored Content author to belong
 to the same Page. Creating the ad uses `rw_ads`, and uploading the Page image
-requires a grant with `w_organization_social` (sign in with `--page-write`)
+requires a grant with `w_organization_social` (requested by default)
 and the appropriate Page role.
 After the advertiser approves the exact revision, use
 `linkedin_ads_create_paused_ad`. A new campaign is created paused. LinkedIn
@@ -259,19 +268,16 @@ uv run campaign-mcp login --provider reddit --client-id YOUR_REDDIT_ADS_CLIENT_I
 uv run campaign-mcp status --provider reddit
 ```
 
-Campaign MCP requests `adsread` and saves the short-lived token in a user-only
+Campaign MCP saves the short-lived token in a user-only
 `reddit.json` beside the LinkedIn credential file. The app secret is needed for
 the OAuth exchange and stays out of the credential file and the MCP responses.
 Run login again after expiration. Call `reddit_ads_auth_status` to verify the
 connection.
 
-To authorize paused ad copies, sign in with `--write` and approve the Reddit
-OAuth prompt. The command asks for `adsread` and `adsedit`. The client secret is
-entered locally as above, and the token response must confirm both scopes.
-
-```sh
-campaign-mcp login --provider reddit --client-id YOUR_REDDIT_ADS_CLIENT_ID --write
-```
+Login asks for `adsread` and `adsedit` by default, so paused ad copies and
+spend changes work after one sign-in (`--read-only` asks for `adsread` alone).
+The client secret is entered locally as above, and the token response must
+confirm both scopes.
 
 Use `reddit_ads_preview_paused_copy` to review the exact source post, audience,
 and reused campaign and ad group for a new ad name. After user authorization,
@@ -333,9 +339,8 @@ performance report. Inventory includes ads with no activity in the report dates.
 - LinkedIn uses `linkedin_ads_list_inventory` for ad accounts, campaign groups,
   campaigns, and ads. `linkedin_ads_get_performance` supports LinkedIn's
   Analytics Finder pivots, daily breakdowns, and custom metric fields.
-  Sign in with `campaign-mcp login --provider linkedin --reporting` to grant
-  `r_ads_reporting`. Add `--write` and `--page-write` to keep write and Page
-  permissions in the same grant.
+  LinkedIn login always requests `r_ads_reporting`, together with write and
+  Page permissions unless you add `--read-only`.
 
 - TikTok uses `tiktok_ads_list_advertisers`, `tiktok_ads_list_campaigns`,
   `tiktok_ads_list_ad_groups` and `tiktok_ads_list_ads`.
@@ -427,8 +432,11 @@ Meta's official MCP server stays the way to create and edit Meta ads. To add
 Meta to `ads_summary` and the read-only Meta tools, create a
 [Meta app](https://developers.facebook.com/apps) with **Facebook Login** and
 the Marketing API, add `http://127.0.0.1:8765/meta/callback` as a valid OAuth
-redirect URI, and sign in. Campaign MCP requests only `ads_read`, uses Graph
-API v27.0, and keeps the 60 day long-lived token.
+redirect URI, and sign in. Campaign MCP requests `ads_read`,
+`ads_management` and `business_management` (`--read-only` asks for `ads_read`
+alone), uses Graph API v27.0, and keeps the 60 day long-lived token. Its Meta
+tools only read today. Add these permissions to the app's Marketing API use
+case; outside your own business they need Meta's app review.
 
 ```sh
 export META_APP_SECRET=...   # or enter it at the prompt
@@ -573,8 +581,8 @@ budgets on their ad groups, so pass `level="ad_group"` for those. TikTok
 campaigns without a campaign budget work the same way. Microsoft Advertising
 refuses shared budgets. Writes need
 the provider's write authorization: Google Ads credentials with write access,
-`campaign-mcp login --provider linkedin --write` (rw_ads), or
-`campaign-mcp login --provider reddit --write` (adsedit). TikTok, Microsoft
+`rw_ads` for LinkedIn, or `adsedit` for Reddit. Both are requested by
+default unless you signed in with `--read-only`. TikTok, Microsoft
 Advertising and Apple Ads use the permissions of the app or API user role you
 set up. `list_spend_changes`
 shows past proposals. These tools run only in the local server, not in hosted mode.

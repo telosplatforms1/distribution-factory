@@ -27,7 +27,7 @@ AD_GROUP_PLATFORMS = {"reddit", "tiktok"}
 SpendAction = Literal["set_daily_budget", "pause", "resume"]
 SpendLevel = Literal["campaign", "ad_group"]
 APPROVE_COMMAND = "campaign-mcp approve-spend"
-LINKEDIN_WRITE_LOGIN = "campaign-mcp login --provider linkedin --write"
+LINKEDIN_WRITE_LOGIN = "campaign-mcp login --provider linkedin"
 MICROS = Decimal(1_000_000)
 
 

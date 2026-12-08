@@ -66,7 +66,7 @@ def configured_client_id(client_id: str | None = None) -> str:
     return value
 
 
-def login(client_id: str | None = None, *, write: bool = False) -> dict[str, str]:
+def login(client_id: str | None = None, *, write: bool = True) -> dict[str, str]:
     client_id = configured_client_id(client_id)
     verifier, challenge = oauth.pkce_pair()
     scopes = WRITE_SCOPES if write else READ_SCOPES

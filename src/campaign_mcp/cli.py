@@ -35,7 +35,7 @@ INSTRUCTIONS = (
     "Show the advertiser the preview, including the image variations from ad_preview_image. "
     "Keep shared restrictions such as countries on every platform. "
     "The advertiser can review and approve the exact preview in the local approve-ad command. "
-    "TikTok, Microsoft Advertising, Apple Ads and Meta have read-only list and performance tools. "
+    "TikTok, Microsoft Advertising, Apple Ads and Meta have list and performance tools. "
     "To change a budget, pause or resume a Google, LinkedIn, Reddit, TikTok, Microsoft Advertising or Apple Ads "
     "campaign, read it with get_spend_state, "
     "then call prepare_spend_change and show the before and after values with the approve_command. "
@@ -78,10 +78,13 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     sign_in = commands.add_parser("login", help="Connect an ads account in the system browser")
     sign_in.add_argument("--client-id")
-    sign_in.add_argument("--write", action="store_true", help="Request ads write authorization")
-    sign_in.add_argument("--reporting", action="store_true", help="LinkedIn: also request r_ads_reporting")
-    sign_in.add_argument("--page-write", action="store_true",
-                         help="LinkedIn: also request w_organization_social for Page-owned ad images")
+    sign_in.add_argument("--read-only", action="store_true",
+                         help="Request only read and reporting access. By default login requests every scope "
+                              "the platform offers this tool, including write. Spend and ad changes still need "
+                              "your approval in this terminal.")
+    # Accepted for older instructions; full access is now the default.
+    for legacy in ("--write", "--reporting", "--page-write"):
+        sign_in.add_argument(legacy, action="store_true", help=argparse.SUPPRESS)
     sign_in.add_argument("--team-id", help="Apple Ads: the teamId shown with your API key")
     sign_in.add_argument("--key-id", help="Apple Ads: the keyId shown with your API key")
     sign_in.add_argument("--private-key", type=Path, help="Apple Ads: path to the EC private key (PEM) you generated")
@@ -219,7 +222,7 @@ def main() -> None:
             parser.exit(1, f"{error}\n")
 
     if args.command == "login" and args.via:
-        _login_via(args.via, args.provider, args.write, sign_in)
+        _login_via(args.via, args.provider, not args.read_only, sign_in)
         return
     if args.command == "login" and args.provider is None:
         args.provider = "linkedin"
@@ -233,7 +236,7 @@ def main() -> None:
 
     if provider is x_ads:
         try:
-            result = x_ads.login(args.client_id, write=args.write)
+            result = x_ads.login(args.client_id, write=not args.read_only)
         except (oauth.SignInError, OSError) as error:
             parser.exit(1, f"{error}\n")
         print(result["message"])
@@ -258,7 +261,7 @@ def main() -> None:
         if provider is tiktok_ads:
             result = tiktok_ads.login(client_id, secret("TIKTOK_ADS_APP_SECRET", "TikTok app secret"))
         elif provider is meta_ads:
-            result = meta_ads.login(client_id, secret("META_APP_SECRET", "Meta app secret"))
+            result = meta_ads.login(client_id, secret("META_APP_SECRET", "Meta app secret"), read_only=args.read_only)
         elif provider is microsoft_ads:
             result = microsoft_ads.login(client_id, secret(microsoft_ads.DEVELOPER_TOKEN_ENV, "Microsoft Advertising developer token"))
         elif provider is apple_ads:
@@ -274,10 +277,10 @@ def main() -> None:
                 client_secret = getpass("Reddit Ads app secret: ")
             if not client_secret:
                 sign_in.error("set REDDIT_ADS_CLIENT_SECRET or run login in an interactive terminal")
-            result = reddit.login(client_id, client_secret, write=args.write)
+            result = reddit.login(client_id, client_secret, write=not args.read_only)
         else:
-            result = linkedin.login(client_id, write=args.write, reporting=args.reporting,
-                                    page_write=args.page_write)
+            result = linkedin.login(client_id, write=not args.read_only, reporting=True,
+                                    page_write=not args.read_only)
         print(result["message"])
     except oauth.SignInError as error:
         parser.exit(1, f"{error}\n")
