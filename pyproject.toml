@@ -1,0 +1,28 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "campaign-mcp"
+version = "0.1.0"
+description = "Local MCP server for running paid acquisition: ad reporting, budgets, paused ads, analytics, landing pages and research"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+dependencies = [
+    "httpx>=0.28,<1",
+    "mcp>=1.30,<2",
+]
+
+[project.optional-dependencies]
+google = ["google-auth[requests]>=2.43,<3"]
+
+[dependency-groups]
+dev = ["pytest>=8.3,<10", "anyio>=4"]
+
+[project.scripts]
+campaign-mcp = "campaign_mcp.cli:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
