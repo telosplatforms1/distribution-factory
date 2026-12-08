@@ -54,7 +54,7 @@ class AdsReportingTests(unittest.TestCase):
 
         self.use_transport(reply)
         grant = self.enterContext(patch.object(oauth, "load_grant", return_value=oauth.Grant("test-token", 0)))
-        with self.assertRaisesRegex(linkedin_ads.LinkedInAdsError, "--reporting"):
+        with self.assertRaisesRegex(linkedin_ads.LinkedInAdsError, "approve reporting access"):
             linkedin_ads.get_performance("123", "2026-11-01", "2026-11-30")
         grant.return_value = oauth.Grant("test-token", 0, (linkedin.REPORTING_SCOPE,))
         report = linkedin_ads.get_performance("123", "2026-11-01", "2026-11-30", "CREATIVE", daily=True)

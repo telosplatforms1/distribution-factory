@@ -8,7 +8,7 @@ import httpx
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
-from . import oauth
+from . import oauth, providers
 
 CLIENT_ID_ENV = "X_ADS_CLIENT_ID"
 REDIRECT_PORT = 8765
@@ -66,7 +66,7 @@ def configured_client_id(client_id: str | None = None) -> str:
     return value
 
 
-def login(client_id: str | None = None, *, write: bool = False) -> dict[str, str]:
+def login(client_id: str | None = None, *, write: bool = True) -> dict[str, str]:
     client_id = configured_client_id(client_id)
     verifier, challenge = oauth.pkce_pair()
     scopes = WRITE_SCOPES if write else READ_SCOPES
@@ -98,3 +98,80 @@ def refresh(grant: oauth.Grant) -> oauth.Grant:
 
 def connection_status() -> dict[str, str]:
     return oauth.connection_status("x", LOGIN, check_access)
+
+
+# ---------------------------------------------------------------------------
+# Read-only REST reporting for ads_summary. X accepts OAuth 2.0 bearer tokens
+# with the ads.read scope on the Ads API; apps created before OAuth 2.0 support
+# can still use OAuth 1.0a until 31 March 2027, which Campaign MCP does not use.
+# Docs: https://docs.x.com/x-ads-api/analytics
+
+ADS_API = "https://ads-api.x.com/12"
+STATS_MAX_DAYS = 7
+
+
+class XAdsError(providers.ProviderError):
+    pass
+
+
+def _rest(client: httpx.Client, path: str, params: dict | None = None) -> dict:
+    payload = providers.request_json(client, "GET", f"{ADS_API}{path}", platform="X Ads", login=LOGIN,
+                                     error=XAdsError, params=params)
+    if not isinstance(payload, dict) or not isinstance(payload.get("data"), list):
+        raise XAdsError("invalid_response", "X Ads returned an unexpected response.")
+    return payload
+
+
+def _rest_client() -> httpx.Client:
+    grant = oauth.load_grant("x", LOGIN)
+    return httpx.Client(headers={"Authorization": f"Bearer {grant.access_token}", "Accept": "application/json"},
+                        timeout=30)
+
+
+def _all(client: httpx.Client, path: str, params: dict) -> list[dict]:
+    rows, cursor = [], None
+    while True:
+        payload = _rest(client, path, {**params, **({"cursor": cursor} if cursor else {})})
+        rows.extend(payload["data"])
+        cursor = payload.get("next_cursor")
+        if not cursor:
+            return rows
+
+
+def summary_accounts() -> dict[str, dict]:
+    with _rest_client() as client:
+        accounts = _all(client, "/accounts", {"count": 1000})
+    return {str(account["id"]): account for account in accounts if not account.get("deleted")}
+
+
+def _metric(metrics: dict, name: str) -> int:
+    return sum(value for value in (metrics.get(name) or []) if value is not None)
+
+
+def summary_totals(account: dict, start, end):
+    from datetime import timedelta
+    from decimal import Decimal
+
+    account_id = str(account["id"])
+    with _rest_client() as client:
+        instruments = _all(client, f"/accounts/{account_id}/funding_instruments", {"count": 1000})
+        currencies = {item["currency"] for item in instruments if item.get("currency") and not item.get("deleted")}
+        if len(currencies) != 1:
+            raise XAdsError("invalid_response", "X did not return a single funding currency for this account.")
+        rows = []
+        chunk_start = start
+        while chunk_start <= end:
+            chunk_end = min(end, chunk_start + timedelta(days=STATS_MAX_DAYS - 1))
+            # Date-only times are midnight in the ads account's time zone; end_time is exclusive.
+            payload = _rest(client, f"/stats/accounts/{account_id}", {
+                "entity": "ACCOUNT", "entity_ids": account_id, "granularity": "TOTAL",
+                "metric_groups": "ENGAGEMENT,BILLING", "placement": "ALL_ON_TWITTER",
+                "start_time": str(chunk_start), "end_time": str(chunk_end + timedelta(days=1)),
+            })
+            for entity in payload["data"]:
+                for segment in entity.get("id_data") or []:
+                    metrics = segment.get("metrics") or {}
+                    rows.append((Decimal(_metric(metrics, "billed_charge_local_micro")) / 1_000_000,
+                                 _metric(metrics, "impressions"), _metric(metrics, "clicks")))
+            chunk_start = chunk_end + timedelta(days=1)
+    return currencies.pop(), rows

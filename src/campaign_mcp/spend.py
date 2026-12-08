@@ -18,13 +18,16 @@ from uuid import uuid4
 import httpx
 from pydantic import Field
 
-from . import drafts, google, linkedin, linkedin_ads, oauth, reddit
+from . import (apple_ads, drafts, google, linkedin, linkedin_ads, microsoft_ads, oauth, providers, reddit,
+               tiktok_ads)
 
-SpendPlatform = Literal["google", "linkedin", "reddit"]
+SpendPlatform = Literal["google", "linkedin", "reddit", "tiktok", "microsoft", "apple"]
+# Platforms that also accept level ad_group for budgets and status.
+AD_GROUP_PLATFORMS = {"reddit", "tiktok"}
 SpendAction = Literal["set_daily_budget", "pause", "resume"]
 SpendLevel = Literal["campaign", "ad_group"]
 APPROVE_COMMAND = "campaign-mcp approve-spend"
-LINKEDIN_WRITE_LOGIN = "campaign-mcp login --provider linkedin --write"
+LINKEDIN_WRITE_LOGIN = "campaign-mcp login --provider linkedin"
 MICROS = Decimal(1_000_000)
 
 
@@ -247,8 +250,12 @@ PROVIDERS = {
     "google": (_google_read, _google_write),
     "linkedin": (_linkedin_read, _linkedin_write),
     "reddit": (_reddit_read, _reddit_write),
+    "tiktok": (tiktok_ads.read_spend_state, tiktok_ads.write_spend_change),
+    "microsoft": (microsoft_ads.read_spend_state, microsoft_ads.write_spend_change),
+    "apple": (apple_ads.read_spend_state, apple_ads.write_spend_change),
 }
-PROVIDER_ERRORS = (google.GoogleAdsError, linkedin_ads.LinkedInAdsError, reddit.RedditAdsError)
+PROVIDER_ERRORS = (google.GoogleAdsError, linkedin_ads.LinkedInAdsError, reddit.RedditAdsError,
+                   providers.ProviderError, oauth.SignInError)
 
 
 def _read(platform: str, account_id: str, level: str, target_id: str) -> dict:
@@ -278,10 +285,13 @@ def _matches(state: dict, expected: dict, fields: list[str]) -> bool:
 def get_spend_state(
     platform: SpendPlatform, account_id: str, target_id: str, level: SpendLevel = "campaign",
 ) -> dict[str, Any]:
-    """Read the current delivery status and daily budget of a campaign (or a Reddit ad group).
+    """Read the current delivery status and daily budget of a campaign (or a Reddit or TikTok ad group).
 
     Use this before proposing a spend change. Reddit campaigns without campaign
-    budget optimization keep budgets on their ad groups, so use level ad_group.
+    budget optimization and TikTok campaigns without a campaign budget keep budgets
+    on their ad groups, so use level ad_group. account_id is the platform's ad
+    account: TikTok advertiser ID, Microsoft Advertising account ID or Apple Ads ad
+    account ID.
     """
     state = _read(platform, account_id, level, target_id)
     return {**_view(state), "budget_editable": state["budget_editable"], "budget_note": state["budget_note"]}
@@ -298,15 +308,16 @@ def prepare_spend_change(
     """Save a proposed budget change, pause or resume for the advertiser to approve. Writes nothing to the ad platform.
 
     For set_daily_budget give the new budget in the account currency, such as
-    "USD 25/day". Google and LinkedIn change campaigns. Reddit changes a campaign
-    using campaign budget optimization, or an ad group with level ad_group.
+    "USD 25/day". Google, LinkedIn, Microsoft Advertising and Apple Ads change
+    campaigns. Reddit and TikTok change a campaign that holds the budget, or an ad
+    group with level ad_group.
     Show the advertiser the before and after values and the approval command. The
     advertiser approves this exact revision in an interactive terminal. Call
     apply_spend_change only after they confirm approval.
     """
     if (action == "set_daily_budget") != (daily_budget is not None):
         raise SpendError("Give daily_budget only, and always, for set_daily_budget.")
-    if platform != "reddit" and level != "campaign":
+    if platform not in AD_GROUP_PLATFORMS and level != "campaign":
         raise SpendError(f"{platform.title()} spend changes apply to campaigns.")
     state = _read(platform, account_id, level, target_id)
     before = _view(state)

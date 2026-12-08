@@ -7,8 +7,10 @@ from contextvars import copy_context
 from decimal import Decimal, DecimalException
 from typing import Any, Literal
 
-from . import credential_context, google, linkedin_ads, oauth, reddit, reporting
-ReportingProvider = Literal["reddit", "linkedin", "google"]
+from . import (apple_ads, credential_context, google, linkedin_ads, meta_ads, microsoft_ads, oauth, providers,
+               reddit, reporting, tiktok_ads, x_ads)
+
+ReportingProvider = Literal["reddit", "linkedin", "google", "meta", "tiktok", "x", "microsoft", "apple"]
 
 
 class SummarySourceError(ValueError):
@@ -79,8 +81,15 @@ def _sum(rows):
     return spend, impressions, clicks
 
 
-SOURCE_ERRORS = (credential_context.ReportingAccessDenied,oauth.SignInError, reddit.RedditAdsError, google.GoogleAdsError,
-                 linkedin_ads.LinkedInAdsError, SummarySourceError)
+def _module_report(module):
+    def report(account, start, end):
+        currency, rows = module.summary_totals(account, start, end)
+        return currency, _sum(rows)
+    return report
+
+
+SOURCE_ERRORS = (credential_context.ReportingAccessDenied, oauth.SignInError, reddit.RedditAdsError, google.GoogleAdsError,
+                 linkedin_ads.LinkedInAdsError, providers.ProviderError, SummarySourceError)
 
 
 def _collect(discover, report, start, end):
@@ -123,6 +132,19 @@ def _rollup(totals):
     return {"currency": None, **reporting.delivery_metrics(None, impressions, clicks)}, by_currency
 
 
+# Lambdas resolve each source at call time so tests and plugins can patch it.
+SOURCES = {
+    "reddit": (lambda: _reddit_accounts(), lambda *args: _reddit_report(*args), "UTC"),
+    "google": (lambda: _google_accounts(), lambda *args: _google_report(*args), "ad account time zone"),
+    "linkedin": (lambda: _linkedin_accounts(), lambda *args: _linkedin_report(*args), "UTC"),
+    "meta": (lambda: meta_ads.summary_accounts(), _module_report(meta_ads), "ad account time zone"),
+    "tiktok": (lambda: tiktok_ads.summary_accounts(), _module_report(tiktok_ads), "advertiser time zone"),
+    "x": (lambda: x_ads.summary_accounts(), _module_report(x_ads), "ad account time zone"),
+    "microsoft": (lambda: microsoft_ads.summary_accounts(), _module_report(microsoft_ads), "ad account time zone"),
+    "apple": (lambda: apple_ads.summary_accounts(), _module_report(apple_ads), "UTC"),
+}
+
+
 def ads_summary(
     days: int = 7, start_date: str | None = None, end_date: str | None = None,
     platforms: list[ReportingProvider] | None = None,
@@ -131,8 +153,9 @@ def ads_summary(
 
     Defaults to the last seven completed calendar dates. Supply both inclusive
     dates (YYYY-MM-DD) to override, or change days. Includes account-level data
-    for selected platforms (all by default), a row per platform, and overall
-    totals. Keep monetary values grouped by currency and show any issues for
+    for selected platforms (all connected platforms by default), a row per platform,
+    and overall totals. Platforms: reddit, linkedin, google, meta, tiktok, x,
+    microsoft and apple. Keep monetary values grouped by currency and show any issues for
     accounts missing from the totals. Click definitions can vary by platform.
     """
     if start_date is not None or end_date is not None:
@@ -145,11 +168,8 @@ def ads_summary(
             raise ValueError("Days must be a positive number within the calendar range.")
         start = end - timedelta(days=days - 1)
 
-    sources = {
-        "reddit": (_reddit_accounts, _reddit_report, "UTC"),
-        "google": (_google_accounts, _google_report, "ad account time zone"),
-        "linkedin": (_linkedin_accounts, _linkedin_report, "UTC"),
-    }
+    sources = SOURCES
+    explicit = bool(platforms)
     selected = list(dict.fromkeys(platforms or sources))
     totals = defaultdict(list)
     breakdown = {}
@@ -160,6 +180,11 @@ def ads_summary(
         }
         for platform, task in pending.items():
             amounts, reported, issues = task.result()
+            if not explicit and not reported and [issue.get("status") for issue in issues] == ["signed_out"]:
+                # Platforms the advertiser never connected are listed, but do not make the summary partial.
+                breakdown[platform] = {"status": "not_connected", "accounts_reported": 0, "totals": None,
+                                       "by_currency": {}, "issues": [], "time_zone": sources[platform][2]}
+                continue
             for currency, rows in amounts.items():
                 totals[currency].extend(rows)
             metrics, by_currency = _rollup(amounts)

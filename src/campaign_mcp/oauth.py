@@ -43,6 +43,19 @@ class SignInBroker:
     signed_out_message: str
     # Lets an installed broker stay inactive until its own configuration is present.
     enabled: Callable[[], bool] = lambda: True
+    # The name used with `campaign-mcp login --via NAME`.
+    name: str = ""
+    # Platforms the broker can sign in to. Empty means every platform.
+    providers: tuple[str, ...] = ()
+    # Terminal sign-in: login(platforms, write) opens the browser, waits for consent,
+    # saves each grant and returns {"connections": {platform: {"status", "message"}}}.
+    login: Callable[[tuple[str, ...], bool], dict] | None = None
+    # Base URL that relays a platform's API calls for grants this broker issued, adding
+    # the broker's own app credentials (such as a developer token) on its server.
+    api_relay: Callable[[str], str | None] | None = None
+
+    def covers(self, provider: str) -> bool:
+        return not self.providers or provider in self.providers
 
 
 _broker: SignInBroker | None = None
@@ -55,6 +68,11 @@ def set_sign_in_broker(broker: SignInBroker | None) -> None:
 
 def sign_in_broker() -> SignInBroker | None:
     return _broker if _broker is not None and _broker.enabled() else None
+
+
+def installed_broker(name: str) -> SignInBroker | None:
+    """Return the installed broker with this name, even if its configuration is not active yet."""
+    return _broker if _broker is not None and _broker.name == name else None
 
 
 def credential_path(provider: str) -> Path:
@@ -111,12 +129,17 @@ def _read_grant(provider: str, login_command: str) -> Grant:
             raise ValueError
     except FileNotFoundError:
         broker = sign_in_broker()
-        message = broker.signed_out_message if broker else f"Run {login_command} in your terminal."
+        message = (broker.signed_out_message if broker and broker.covers(provider)
+                   else f"Run {login_command} in your terminal.")
         raise GrantUnavailable("signed_out", message) from None
     except (OSError, KeyError, TypeError, ValueError, OverflowError):
         raise GrantUnavailable("credentials_unreadable", f"Run {login_command} again.") from None
 
     return grant
+
+
+# Providers whose own apps issue refresh tokens. Each module exposes refresh(grant) -> Grant.
+REFRESHING_PROVIDERS = {"x": "x_ads", "microsoft": "microsoft_ads"}
 
 
 def load_grant(provider: str, login_command: str) -> Grant:
@@ -126,7 +149,7 @@ def load_grant(provider: str, login_command: str) -> Grant:
     if provided is not None:
         return provided
     grant = _read_grant(provider, login_command)
-    if provider == "x" and grant.refresh_token and grant.expires_at <= time.time() + 30:
+    if provider in REFRESHING_PROVIDERS and grant.refresh_token and grant.expires_at <= time.time() + 30:
         # Processes using the same profile must consume each rotating refresh token once.
         with sqlite3.connect(credential_path(provider).with_suffix(".lock"), timeout=30) as lock:
             lock.execute("BEGIN IMMEDIATE")
@@ -135,7 +158,8 @@ def load_grant(provider: str, login_command: str) -> Grant:
                 return grant
             if grant.issuer:
                 return _broker_refresh(provider, grant)
-            from .x_ads import refresh
+            from importlib import import_module
+            refresh = import_module(f".{REFRESHING_PROVIDERS[provider]}", __package__).refresh
             try:
                 updated = refresh(grant)
             except SignInError as error:
@@ -148,6 +172,14 @@ def load_grant(provider: str, login_command: str) -> Grant:
         message = "Request a new sign-in link in your chat." if grant.issuer else f"Run {login_command} again."
         raise GrantUnavailable("expired", message)
     return grant
+
+
+def api_relay(provider: str, grant: Grant) -> str | None:
+    """Return the broker's API relay for a grant it issued, or None to call the platform directly."""
+    broker = sign_in_broker()
+    if not grant.issuer or broker is None or broker.api_relay is None:
+        return None
+    return broker.api_relay(provider)
 
 
 def _broker_refresh(provider: str, grant: Grant) -> Grant:
@@ -174,6 +206,7 @@ def await_authorization(
     *,
     port: int = 0,
     path: str = "/callback",
+    code_param: str = "code",
 ) -> tuple[str, str]:
     state = secrets.token_urlsafe(32)
     authorization_code = None
@@ -199,7 +232,7 @@ def await_authorization(
                 self.send_error(400, "Invalid OAuth state")
                 return
 
-            authorization_code = params.get("code", [""])[0]
+            authorization_code = params.get(code_param, [""])[0]
             denied = "error" in params or not authorization_code
             self.send_response(400 if denied else 200)
             self.send_header("Content-Type", "text/plain; charset=utf-8")
@@ -224,6 +257,19 @@ def await_authorization(
     if not authorization_code:
         raise SignInError("Sign-in timed out.")
     return authorization_code, redirect_uri
+
+
+def save_app_settings(provider: str, values: dict) -> None:
+    """Save non-token settings of the user's own provider app, such as a developer token, in a user-only file."""
+    save_private_json(credential_path(f"{provider}-app"), values)
+
+
+def load_app_settings(provider: str) -> dict:
+    try:
+        values = json.loads(credential_path(f"{provider}-app").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return values if isinstance(values, dict) else {}
 
 
 def exchange_code(

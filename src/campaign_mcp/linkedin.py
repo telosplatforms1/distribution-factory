@@ -75,7 +75,7 @@ def await_authorization(client_id: str, verifier: str, *, scopes: tuple[str, ...
 
 
 def login(
-    client_id: str, *, write: bool = False, reporting: bool = False, page_write: bool = False,
+    client_id: str, *, write: bool = True, reporting: bool = True, page_write: bool = True,
 ) -> dict[str, str]:
     scopes = requested_scopes(write=write, reporting=reporting, page_write=page_write)
     verifier = secrets.token_urlsafe(64)

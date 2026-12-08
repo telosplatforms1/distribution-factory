@@ -1,8 +1,9 @@
 ## Campaign MCP development
 
 Campaign MCP is an open source, local-first MCP server. The public core must run
-entirely on the user's own provider apps and credentials: their LinkedIn, Reddit
-and X developer apps, Google Application Default Credentials, and their own xAI
+entirely on the user's own provider apps and credentials: their LinkedIn, Reddit,
+X, Meta, TikTok and Microsoft Entra apps, Apple Ads API keys, Google Application
+Default Credentials, and their own xAI
 and Perplexity keys for research. Do not add hardcoded client IDs, hosted
 endpoints, or vendor-specific services to the core.
 
